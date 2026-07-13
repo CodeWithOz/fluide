@@ -1,31 +1,79 @@
 import { useState, useEffect } from 'react';
-import { Settings, Eye, EyeOff } from 'lucide-react';
-import { getApiKey, setApiKey } from '../services/apiKeyService';
+import { Settings, Eye, EyeOff, Trash2 } from 'lucide-react';
+import {
+  getSessionStatus,
+  revokeApiKey,
+  saveApiKey,
+  ApiKeySessionError,
+} from '../services/apiKeyService';
 
 interface ApiKeySetupProps {
   onClose: () => void;
   onSave?: () => void;
+  onRevoke?: () => void;
 }
 
-export function ApiKeySetup({ onClose, onSave }: ApiKeySetupProps) {
+export function ApiKeySetup({ onClose, onSave, onRevoke }: ApiKeySetupProps) {
   const [geminiKey, setGeminiKey] = useState('');
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isRevoking, setIsRevoking] = useState(false);
+  const [hasConfiguredKey, setHasConfiguredKey] = useState(false);
+  const [isLoadingStatus, setIsLoadingStatus] = useState(true);
 
   useEffect(() => {
-    const stored = getApiKey('gemini');
-    if (stored) setGeminiKey(stored);
+    let cancelled = false;
+    (async () => {
+      try {
+        const status = await getSessionStatus();
+        if (!cancelled) setHasConfiguredKey(status.hasApiKey);
+      } catch {
+        if (!cancelled) setHasConfiguredKey(false);
+      } finally {
+        if (!cancelled) setIsLoadingStatus(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (!geminiKey.trim()) return;
     try {
       setError(null);
-      setApiKey('gemini', geminiKey);
+      setIsSaving(true);
+      await saveApiKey(geminiKey);
+      setGeminiKey('');
+      setHasConfiguredKey(true);
       onSave?.();
       onClose();
     } catch (err) {
-      console.error('Error saving API key:', err);
-      setError('Failed to save API key. Please try again.');
+      const message =
+        err instanceof ApiKeySessionError ? err.message : 'Failed to save API key. Please try again.';
+      setError(message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRevoke = async () => {
+    try {
+      setError(null);
+      setIsRevoking(true);
+      await revokeApiKey();
+      setHasConfiguredKey(false);
+      setGeminiKey('');
+      onRevoke?.();
+    } catch (err) {
+      const message =
+        err instanceof ApiKeySessionError
+          ? err.message
+          : 'Failed to remove API key. Please try again.';
+      setError(message);
+    } finally {
+      setIsRevoking(false);
     }
   };
 
@@ -57,12 +105,23 @@ export function ApiKeySetup({ onClose, onSave }: ApiKeySetupProps) {
           API Settings
         </h2>
         <div className="space-y-4">
+          {isLoadingStatus ? (
+            <p className="text-sm text-gray-500">Checking session…</p>
+          ) : hasConfiguredKey ? (
+            <div className="p-3 bg-green-50 border border-green-200 rounded-xl">
+              <p className="text-sm text-green-800 font-medium">Gemini API key configured</p>
+              <p className="text-xs text-green-700 mt-1">
+                Your key is stored in an encrypted HttpOnly cookie on this browser.
+              </p>
+            </div>
+          ) : null}
+
           <div>
             <label
               htmlFor="gemini-key"
               className="block text-sm font-medium text-gray-700 mb-1"
             >
-              Gemini API Key
+              {hasConfiguredKey ? 'Replace Gemini API Key' : 'Gemini API Key'}
             </label>
             <div className="relative">
               <input
@@ -103,29 +162,32 @@ export function ApiKeySetup({ onClose, onSave }: ApiKeySetupProps) {
           )}
 
           <p className="text-xs text-gray-500 bg-gray-50 p-3 rounded-xl border border-gray-100">
-            Keys are stored locally in your browser. localStorage is vulnerable to{' '}
+            Your API key is sent once over HTTPS to this app&apos;s backend, encrypted, and stored
+            in an HttpOnly cookie. Frontend JavaScript cannot read it, which protects against{' '}
             <a
               href="https://owasp.org/www-community/attacks/xss"
               target="_blank"
               rel="noopener noreferrer"
               className="text-french-blue hover:text-blue-700 underline"
             >
-              XSS attacks
+              XSS key theft
             </a>
-            . For production, deploy your version of the app from the{' '}
-            <a
-              href="https://github.com/CodeWithOz/fluide"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-french-blue hover:text-blue-700 underline"
-            >
-              source code
-            </a>
-            {' '}and use environment variables.
+            . The key is scoped to this browser profile and is not synced across devices.
           </p>
         </div>
 
         <div className="flex gap-3 mt-6">
+          {hasConfiguredKey && (
+            <button
+              type="button"
+              onClick={handleRevoke}
+              disabled={isRevoking}
+              className="flex items-center justify-center gap-2 px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl text-sm font-medium disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              {isRevoking ? 'Removing…' : 'Remove key'}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -136,9 +198,10 @@ export function ApiKeySetup({ onClose, onSave }: ApiKeySetupProps) {
           <button
             type="button"
             onClick={handleSave}
-            className="flex-1 px-4 py-2 bg-french-blue hover:bg-blue-700 text-white rounded-xl text-sm font-medium"
+            disabled={!geminiKey.trim() || isSaving}
+            className="flex-1 px-4 py-2 bg-french-blue hover:bg-blue-700 text-white rounded-xl text-sm font-medium disabled:opacity-50"
           >
-            Save
+            {isSaving ? 'Saving…' : 'Save'}
           </button>
         </div>
       </div>

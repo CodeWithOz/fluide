@@ -1,40 +1,34 @@
-import { GoogleGenAI, Type } from '@google/genai';
 import type { FeedbackResponse } from '../types';
-import { getApiKeyOrEnv } from './apiKeyService';
 
-function getClient() {
-  const apiKey = getApiKeyOrEnv('gemini');
-  if (!apiKey) throw new Error('API key required for grammar check');
-  return new GoogleGenAI({ apiKey });
+export class GrammarCheckError extends Error {
+  constructor(
+    message: string,
+    public readonly code: string
+  ) {
+    super(message);
+    this.name = 'GrammarCheckError';
+  }
 }
 
 export async function checkSentenceIntegration(
   chunk: string,
   sentence: string
 ): Promise<FeedbackResponse> {
-  const ai = getClient();
-
-  const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash',
-    contents: `The student is learning the French chunk: "${chunk}".
-They wrote this sentence using it: "${sentence}".
-Check if the grammar is correct and if the chunk is used naturally.
-If incorrect, provide the correction.`,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          isCorrect: { type: Type.BOOLEAN },
-          correction: { type: Type.STRING },
-          explanation: { type: Type.STRING },
-        },
-        required: ['isCorrect', 'explanation'],
-      },
-    },
+  const res = await fetch('/api/grammar-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ chunk, sentence }),
   });
 
-  const text = response.text;
-  if (!text) throw new Error('No response from AI');
-  return JSON.parse(text) as FeedbackResponse;
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+    const code = body.error ?? 'REQUEST_FAILED';
+    if (code === 'NO_API_KEY_SESSION' || code === 'INVALID_API_KEY_SESSION') {
+      throw new GrammarCheckError('API key required', code);
+    }
+    throw new GrammarCheckError(body.message ?? 'Grammar check failed', code);
+  }
+
+  return res.json() as Promise<FeedbackResponse>;
 }

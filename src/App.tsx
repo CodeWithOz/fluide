@@ -13,8 +13,8 @@ import {
 import { useCustomChunks, useHistory } from './hooks/useLocalChunks';
 import { useDocumentHead } from './hooks/useDocumentHead';
 import { useTimerSound } from './hooks/useTimerSound';
-import { checkSentenceIntegration } from './services/grammarCheck';
-import { hasApiKeyOrEnv } from './services/apiKeyService';
+import { checkSentenceIntegration, GrammarCheckError } from './services/grammarCheck';
+import { getSessionStatus, clearLegacyApiKeyStorage } from './services/apiKeyService';
 import { ApiKeySetup } from './components/ApiKeySetup';
 import {
   STEPS_INFO,
@@ -90,6 +90,7 @@ export default function App() {
     phonetic: '',
   });
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+  const [hasApiKey, setHasApiKey] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [pendingLeaveTab, setPendingLeaveTab] = useState<Tab | null>(null);
 
@@ -105,6 +106,13 @@ export default function App() {
   const monologueMinutesAbove = timeLoggedMonologueSeconds > monologueTargetSeconds
     ? Math.round((timeLoggedMonologueSeconds - monologueTargetSeconds) / 60 * 10) / 10
     : 0;
+
+  useEffect(() => {
+    clearLegacyApiKeyStorage();
+    getSessionStatus()
+      .then((status) => setHasApiKey(status.hasApiKey))
+      .catch(() => setHasApiKey(false));
+  }, []);
 
   useEffect(() => {
     if (activeDay !== getTodayName()) return;
@@ -186,7 +194,7 @@ export default function App() {
   };
 
   const handleCheckGrammar = async (chunkId: string) => {
-    if (!hasApiKeyOrEnv('gemini')) {
+    if (!hasApiKey) {
       setShowApiKeyModal(true);
       return;
     }
@@ -199,7 +207,12 @@ export default function App() {
     try {
       const result = await checkSentenceIntegration(chunk.text, sentence);
       setFeedbackByChunk((prev) => ({ ...prev, [chunkId]: result }));
-    } catch {
+    } catch (err) {
+      if (err instanceof GrammarCheckError && (err.code === 'NO_API_KEY_SESSION' || err.code === 'INVALID_API_KEY_SESSION')) {
+        setHasApiKey(false);
+        setShowApiKeyModal(true);
+        return;
+      }
       setGrammarErrorByChunk((prev) => ({ ...prev, [chunkId]: 'Something went wrong.' }));
     } finally {
       setCheckingChunkId(null);
@@ -208,7 +221,13 @@ export default function App() {
 
   const handleApiKeyModalClose = () => setShowApiKeyModal(false);
 
-  const handleApiKeySave = () => { };
+  const handleApiKeySave = () => {
+    setHasApiKey(true);
+  };
+
+  const handleApiKeyRevoke = () => {
+    setHasApiKey(false);
+  };
 
   const handleFinishWorkout = () => {
     const theme = plan?.theme ?? activeDay;
@@ -294,7 +313,9 @@ export default function App() {
             <BulkAddView
               onBack={() => setShowBulkAdd(false)}
               addChunk={addChunk}
+              hasApiKey={hasApiKey}
               onNeedApiKey={() => setShowApiKeyModal(true)}
+              onApiKeyInvalid={() => setHasApiKey(false)}
             />
           ) : (
             <>
@@ -316,7 +337,11 @@ export default function App() {
           )}
         </Layout>
         {showApiKeyModal && (
-          <ApiKeySetup onClose={handleApiKeyModalClose} onSave={handleApiKeySave} />
+          <ApiKeySetup
+            onClose={handleApiKeyModalClose}
+            onSave={handleApiKeySave}
+            onRevoke={handleApiKeyRevoke}
+          />
         )}
         {showLeaveConfirm && (
           <div
@@ -365,7 +390,11 @@ export default function App() {
           <HistoryView history={history} />
         </Layout>
         {showApiKeyModal && (
-          <ApiKeySetup onClose={handleApiKeyModalClose} onSave={handleApiKeySave} />
+          <ApiKeySetup
+            onClose={handleApiKeyModalClose}
+            onSave={handleApiKeySave}
+            onRevoke={handleApiKeyRevoke}
+          />
         )}
         {showLeaveConfirm && (
           <div
@@ -884,7 +913,11 @@ export default function App() {
       )}
       </Layout>
       {showApiKeyModal && (
-        <ApiKeySetup onClose={handleApiKeyModalClose} onSave={handleApiKeySave} />
+        <ApiKeySetup
+          onClose={handleApiKeyModalClose}
+          onSave={handleApiKeySave}
+          onRevoke={handleApiKeyRevoke}
+        />
       )}
       {showLeaveConfirm && (
         <div

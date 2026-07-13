@@ -9,8 +9,7 @@ import {
   Plus,
   Sparkles,
 } from 'lucide-react';
-import { extractPhrases, type ExtractedPhrase } from '../services/phraseExtraction';
-import { hasApiKeyOrEnv } from '../services/apiKeyService';
+import { extractPhrases, PhraseExtractionError, type ExtractedPhrase } from '../services/phraseExtraction';
 import type { Chunk, ThemeKey } from '../types';
 
 const THEME_OPTIONS: ThemeKey[] = [
@@ -32,11 +31,15 @@ const THEME_COLORS: Record<string, string> = {
 export function BulkAddView({
   onBack,
   addChunk,
+  hasApiKey,
   onNeedApiKey,
+  onApiKeyInvalid,
 }: {
   onBack: () => void;
   addChunk: (theme: ThemeKey, chunk: Omit<Chunk, 'id' | 'isCustom'>) => void;
+  hasApiKey: boolean;
   onNeedApiKey: () => void;
+  onApiKeyInvalid: () => void;
 }) {
   const [inputText, setInputText] = useState('');
   const [extractedPhrases, setExtractedPhrases] = useState<ExtractedPhrase[]>([]);
@@ -48,7 +51,7 @@ export function BulkAddView({
 
   const handleExtract = async () => {
     if (!inputText.trim()) return;
-    if (!hasApiKeyOrEnv('gemini')) {
+    if (!hasApiKey) {
       onNeedApiKey();
       return;
     }
@@ -62,7 +65,15 @@ export function BulkAddView({
         const unique = newPhrases.filter((p) => !existingKeys.has(`${p.text}::${p.theme}`));
         return [...prev, ...unique];
       });
-    } catch {
+    } catch (err) {
+      if (
+        err instanceof PhraseExtractionError &&
+        (err.code === 'NO_API_KEY_SESSION' || err.code === 'INVALID_API_KEY_SESSION')
+      ) {
+        onApiKeyInvalid();
+        onNeedApiKey();
+        return;
+      }
       setError('Failed to extract phrases. Please check your API key and try again.');
     } finally {
       setIsExtracting(false);

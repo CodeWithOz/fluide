@@ -1,61 +1,71 @@
 /**
- * API Key Management Service
- * Handles storage and retrieval of API keys from localStorage
- * with fallback to environment variables for backward compatibility.
+ * Session API client for BFF-managed API keys.
+ * Keys are stored in an HttpOnly cookie — never in localStorage or client state.
  */
 
-const STORAGE_KEY_PREFIX = 'fluide_api_key_';
+export interface SessionStatus {
+  hasApiKey: boolean;
+  provider?: string;
+  createdAt?: number;
+}
 
-export type ApiKeyProvider = 'gemini';
+export class ApiKeySessionError extends Error {
+  constructor(
+    message: string,
+    public readonly code: string
+  ) {
+    super(message);
+    this.name = 'ApiKeySessionError';
+  }
+}
 
-/**
- * Get an API key from localStorage for a specific provider.
- */
-export function getApiKey(provider: ApiKeyProvider): string | null {
+async function parseErrorResponse(res: Response): Promise<never> {
+  let code = 'REQUEST_FAILED';
   try {
-    const key = localStorage.getItem(`${STORAGE_KEY_PREFIX}${provider}`);
-    return key || null;
-  } catch (error) {
-    console.error(`Error reading ${provider} API key from localStorage:`, error);
-    return null;
+    const body = (await res.json()) as { error?: string; message?: string };
+    code = body.error ?? code;
+    throw new ApiKeySessionError(body.message ?? 'Request failed', code);
+  } catch (err) {
+    if (err instanceof ApiKeySessionError) throw err;
+    throw new ApiKeySessionError('Request failed', code);
   }
 }
 
-/**
- * Set an API key in localStorage for a specific provider.
- */
-export function setApiKey(provider: ApiKeyProvider, key: string): void {
+export async function saveApiKey(apiKey: string): Promise<void> {
+  const res = await fetch('/api/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ provider: 'gemini', apiKey }),
+  });
+
+  if (!res.ok) await parseErrorResponse(res);
+}
+
+export async function revokeApiKey(): Promise<void> {
+  const res = await fetch('/api/revoke', {
+    method: 'POST',
+    credentials: 'same-origin',
+  });
+
+  if (!res.ok) await parseErrorResponse(res);
+}
+
+export async function getSessionStatus(): Promise<SessionStatus> {
+  const res = await fetch('/api/session/status', {
+    method: 'GET',
+    credentials: 'same-origin',
+  });
+
+  if (!res.ok) await parseErrorResponse(res);
+  return res.json() as Promise<SessionStatus>;
+}
+
+/** Remove legacy localStorage key from before BFF migration. */
+export function clearLegacyApiKeyStorage(): void {
   try {
-    if (key.trim()) {
-      localStorage.setItem(`${STORAGE_KEY_PREFIX}${provider}`, key.trim());
-    } else {
-      localStorage.removeItem(`${STORAGE_KEY_PREFIX}${provider}`);
-    }
-  } catch (error) {
-    console.error(`Error saving ${provider} API key to localStorage:`, error);
-    throw error;
+    localStorage.removeItem('fluide_api_key_gemini');
+  } catch {
+    // ignore
   }
-}
-
-/**
- * Get API key from localStorage, falling back to environment variable.
- * Checks localStorage first, then import.meta.env for Vite.
- */
-export function getApiKeyOrEnv(provider: ApiKeyProvider): string | null {
-  const storedKey = getApiKey(provider);
-  if (storedKey) {
-    return storedKey;
-  }
-  const envKey =
-    provider === 'gemini'
-      ? (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)
-      : undefined;
-  return envKey ?? null;
-}
-
-/**
- * Check if a specific provider has an API key available (from localStorage or env).
- */
-export function hasApiKeyOrEnv(provider: ApiKeyProvider): boolean {
-  return getApiKeyOrEnv(provider) !== null;
 }

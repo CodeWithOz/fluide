@@ -5,20 +5,44 @@ French chunking practice app based on the method by Français avec Pierre. Pract
 ## Setup
 
 1. Install dependencies: `npm install`
-2. Copy `.env.example` to `.env.local` and set your Gemini API key for the grammar-check feature:
+2. Set up Cloudflare Worker secrets for local development:
    ```bash
-   cp .env.example .env.local
+   cp .dev.vars.example .dev.vars
    ```
-   Edit `.env.local` and add:
+   Generate a secret and add it to `.dev.vars`:
+   ```bash
+   openssl rand -base64 32
    ```
-   VITE_GEMINI_API_KEY=your_key_here
    ```
-   Get a key at [Google AI Studio](https://aistudio.google.com/apikey).
-3. Run the dev server: `npm run dev`
-4. Build for production: `npm run build`
+   API_KEY_COOKIE_SECRET=<your-generated-secret>
+   ```
+3. For production, set `API_KEY_COOKIE_SECRET` in the Cloudflare dashboard (Workers & Pages → your project → Settings → Variables).
 
-## Tech
+## Development
 
-- Vite + React + TypeScript
-- Tailwind CSS
-- `@google/genai` for client-side grammar check (no backend)
+The app uses a Cloudflare Worker BFF to store API keys in an encrypted HttpOnly cookie. Run both processes:
+
+```bash
+# Terminal 1 — build static assets + serve API routes
+npm run build && npm run dev:worker
+
+# Terminal 2 — Vite dev server (proxies /api to the worker)
+npm run dev
+```
+
+Open `http://localhost:5173`. Enter your Gemini API key in Settings — it is sent once to `/api/session` and stored in an HttpOnly cookie, not in localStorage.
+
+Get a Gemini key at [Google AI Studio](https://aistudio.google.com/apikey).
+
+## Production
+
+```bash
+npm run build
+npx wrangler deploy
+```
+
+## Architecture
+
+- **Frontend:** Vite + React + TypeScript + Tailwind CSS
+- **BFF:** Cloudflare Worker (`worker/`) proxies grammar check and phrase extraction to Gemini
+- **Auth:** User-provided Gemini API keys are sealed with AES-256-GCM and stored in a `__Host-fluide_user_api_key` HttpOnly cookie

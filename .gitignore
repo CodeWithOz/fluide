@@ -28,6 +28,8 @@ vite.config.js
 .env
 .env.local
 .env.*.local
+.dev.vars
+.wrangler
 
 # Cursor
 .cursor/hooks/state
