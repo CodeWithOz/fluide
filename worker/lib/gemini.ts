@@ -13,6 +13,11 @@ interface GenerateContentOptions {
   responseSchema: GeminiSchema;
 }
 
+interface GeminiErrorDetail {
+  '@type'?: string;
+  reason?: string;
+}
+
 interface GeminiResponse {
   candidates?: Array<{
     content?: {
@@ -23,7 +28,24 @@ interface GeminiResponse {
     code?: number;
     message?: string;
     status?: string;
+    details?: GeminiErrorDetail[];
   };
+}
+
+function isGeminiAuthFailure(response: Response, data: GeminiResponse): boolean {
+  if (response.status === 401 || response.status === 403) return true;
+
+  const status = data.error?.status ?? '';
+  if (status === 'UNAUTHENTICATED' || status === 'PERMISSION_DENIED') return true;
+
+  const message = data.error?.message ?? '';
+  if (/api key/i.test(message) && /not valid|invalid/i.test(message)) return true;
+
+  return (
+    data.error?.details?.some(
+      (detail) => detail.reason === 'API_KEY_INVALID' || detail.reason === 'API_KEY_SERVICE_BLOCKED'
+    ) ?? false
+  );
 }
 
 export async function generateJsonContent({
@@ -51,8 +73,7 @@ export async function generateJsonContent({
   const data = (await response.json()) as GeminiResponse;
 
   if (!response.ok) {
-    const status = data.error?.status ?? '';
-    if (response.status === 401 || response.status === 403 || status === 'UNAUTHENTICATED') {
+    if (isGeminiAuthFailure(response, data)) {
       throw new UpstreamAuthError();
     }
     throw new Error(data.error?.message ?? 'Gemini request failed');

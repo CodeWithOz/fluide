@@ -111,7 +111,7 @@ export function ApiKeySetup({ onClose, onSave, onRevoke }: ApiKeySetupProps) {
             <div className="p-3 bg-green-50 border border-green-200 rounded-xl">
               <p className="text-sm text-green-800 font-medium">Gemini API key configured</p>
               <p className="text-xs text-green-700 mt-1">
-                Your key is stored in an encrypted HttpOnly cookie on this browser.
+                Your key has been encrypted and stored.
               </p>
             </div>
           ) : null}
@@ -162,17 +162,9 @@ export function ApiKeySetup({ onClose, onSave, onRevoke }: ApiKeySetupProps) {
           )}
 
           <p className="text-xs text-gray-500 bg-gray-50 p-3 rounded-xl border border-gray-100">
-            Your API key is sent once over HTTPS to this app&apos;s backend, encrypted, and stored
-            in an HttpOnly cookie. Frontend JavaScript cannot read it, which protects against{' '}
-            <a
-              href="https://owasp.org/www-community/attacks/xss"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-french-blue hover:text-blue-700 underline"
-            >
-              XSS key theft
-            </a>
-            . The key is scoped to this browser profile and is not synced across devices.
+            {hasConfiguredKey
+              ? 'Provide a new key to replace the existing one.'
+              : 'Your key will be encrypted, stored, and scoped to this browser profile.'}
           </p>
         </div>
 
