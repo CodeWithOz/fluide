@@ -48,17 +48,19 @@ export function unauthorizedInvalidSession(): Response {
 }
 
 export async function requireSession(request: Request, env: Env): Promise<SessionResult | Response> {
-  const sealed = getCookieValue(request, COOKIE_NAME);
-  if (!sealed) return unauthorizedNoSession();
-
-  const result = await unsealSession(sealed, env);
-  if (!result) return unauthorizedInvalidSession();
-
-  return {
-    payload: result.payload,
-    sealed: result.resealed ?? sealed,
-    resealed: result.resealed,
-  };
+  const read = await readSession(request, env);
+  switch (read.kind) {
+    case 'missing':
+      return unauthorizedNoSession();
+    case 'invalid':
+      return unauthorizedInvalidSession();
+    case 'valid':
+      return read.session;
+    default: {
+      const _exhaustive: never = read;
+      return _exhaustive;
+    }
+  }
 }
 
 export async function createSession(

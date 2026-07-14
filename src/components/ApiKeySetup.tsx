@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Settings, Eye, EyeOff, Trash2 } from 'lucide-react';
 import {
   getSessionStatus,
@@ -11,18 +11,41 @@ interface ApiKeySetupProps {
   onClose: () => void;
   onSave?: () => void;
   onRevoke?: () => void;
+  hasApiKey?: boolean;
+  /** Shown when opened because the provider rejected the stored key. */
+  initialError?: string | null;
 }
 
-export function ApiKeySetup({ onClose, onSave, onRevoke }: ApiKeySetupProps) {
+export function ApiKeySetup({
+  onClose,
+  onSave,
+  onRevoke,
+  hasApiKey,
+  initialError = null,
+}: ApiKeySetupProps) {
   const [geminiKey, setGeminiKey] = useState('');
   const [showGeminiKey, setShowGeminiKey] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [isSaving, setIsSaving] = useState(false);
   const [isRevoking, setIsRevoking] = useState(false);
-  const [hasConfiguredKey, setHasConfiguredKey] = useState(false);
-  const [isLoadingStatus, setIsLoadingStatus] = useState(true);
+  const [hasConfiguredKey, setHasConfiguredKey] = useState(hasApiKey ?? false);
+  const [isLoadingStatus, setIsLoadingStatus] = useState(hasApiKey === undefined);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (hasApiKey !== undefined) {
+      setHasConfiguredKey(hasApiKey);
+      setIsLoadingStatus(false);
+      return;
+    }
+
     let cancelled = false;
     (async () => {
       try {
@@ -37,7 +60,7 @@ export function ApiKeySetup({ onClose, onSave, onRevoke }: ApiKeySetupProps) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasApiKey]);
 
   const handleSave = async () => {
     if (!geminiKey.trim()) return;
@@ -45,16 +68,18 @@ export function ApiKeySetup({ onClose, onSave, onRevoke }: ApiKeySetupProps) {
       setError(null);
       setIsSaving(true);
       await saveApiKey(geminiKey);
+      if (!mountedRef.current) return;
       setGeminiKey('');
       setHasConfiguredKey(true);
       onSave?.();
       onClose();
     } catch (err) {
+      if (!mountedRef.current) return;
       const message =
         err instanceof ApiKeySessionError ? err.message : 'Failed to save API key. Please try again.';
       setError(message);
     } finally {
-      setIsSaving(false);
+      if (mountedRef.current) setIsSaving(false);
     }
   };
 
@@ -63,17 +88,19 @@ export function ApiKeySetup({ onClose, onSave, onRevoke }: ApiKeySetupProps) {
       setError(null);
       setIsRevoking(true);
       await revokeApiKey();
+      if (!mountedRef.current) return;
       setHasConfiguredKey(false);
       setGeminiKey('');
       onRevoke?.();
     } catch (err) {
+      if (!mountedRef.current) return;
       const message =
         err instanceof ApiKeySessionError
           ? err.message
           : 'Failed to remove API key. Please try again.';
       setError(message);
     } finally {
-      setIsRevoking(false);
+      if (mountedRef.current) setIsRevoking(false);
     }
   };
 
@@ -107,6 +134,11 @@ export function ApiKeySetup({ onClose, onSave, onRevoke }: ApiKeySetupProps) {
         <div className="space-y-4">
           {isLoadingStatus ? (
             <p className="text-sm text-gray-500">Checking session…</p>
+          ) : error ? (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl" role="alert">
+              <p className="text-sm text-red-800 font-medium">API key rejected</p>
+              <p className="text-xs text-red-700 mt-1">{error}</p>
+            </div>
           ) : hasConfiguredKey ? (
             <div className="p-3 bg-green-50 border border-green-200 rounded-xl">
               <p className="text-sm text-green-800 font-medium">Gemini API key configured</p>
@@ -154,12 +186,6 @@ export function ApiKeySetup({ onClose, onSave, onRevoke }: ApiKeySetupProps) {
               Get a Gemini API Key →
             </a>
           </div>
-
-          {error && (
-            <div className="p-3 bg-red-50 border border-red-200 rounded-xl">
-              <p className="text-sm text-red-700">{error}</p>
-            </div>
-          )}
 
           <p className="text-xs text-gray-500 bg-gray-50 p-3 rounded-xl border border-gray-100">
             {hasConfiguredKey

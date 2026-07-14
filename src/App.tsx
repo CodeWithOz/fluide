@@ -90,9 +90,15 @@ export default function App() {
     phonetic: '',
   });
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+  const [apiKeyModalError, setApiKeyModalError] = useState<string | null>(null);
   const [hasApiKey, setHasApiKey] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [pendingLeaveTab, setPendingLeaveTab] = useState<Tab | null>(null);
+
+  const openApiKeyModal = (initialError?: string) => {
+    setApiKeyModalError(initialError ?? null);
+    setShowApiKeyModal(true);
+  };
 
   const plan = WEEKLY_PLAN[activeDay];
   const chunksForDay = getChunksForDay(activeDay, customChunks);
@@ -195,7 +201,7 @@ export default function App() {
 
   const handleCheckGrammar = async (chunkId: string) => {
     if (!hasApiKey) {
-      setShowApiKeyModal(true);
+      openApiKeyModal();
       return;
     }
     const chunk = selectedChunks.find((c) => c.id === chunkId);
@@ -208,18 +214,29 @@ export default function App() {
       const result = await checkSentenceIntegration(chunk.text, sentence);
       setFeedbackByChunk((prev) => ({ ...prev, [chunkId]: result }));
     } catch (err) {
-      if (err instanceof GrammarCheckError && (err.code === 'NO_API_KEY_SESSION' || err.code === 'INVALID_API_KEY_SESSION')) {
-        setHasApiKey(false);
-        setShowApiKeyModal(true);
-        return;
+      if (err instanceof GrammarCheckError) {
+        if (err.code === 'NO_API_KEY_SESSION' || err.code === 'INVALID_API_KEY_SESSION') {
+          setHasApiKey(false);
+          openApiKeyModal();
+          return;
+        }
+        if (err.code === 'UPSTREAM_AUTH_FAILED') {
+          openApiKeyModal(err.message);
+          return;
+        }
       }
-      setGrammarErrorByChunk((prev) => ({ ...prev, [chunkId]: 'Something went wrong.' }));
+      const message =
+        err instanceof GrammarCheckError ? err.message : 'Something went wrong.';
+      setGrammarErrorByChunk((prev) => ({ ...prev, [chunkId]: message }));
     } finally {
       setCheckingChunkId(null);
     }
   };
 
-  const handleApiKeyModalClose = () => setShowApiKeyModal(false);
+  const handleApiKeyModalClose = () => {
+    setShowApiKeyModal(false);
+    setApiKeyModalError(null);
+  };
 
   const handleApiKeySave = () => {
     setHasApiKey(true);
@@ -308,13 +325,13 @@ export default function App() {
   if (activeTab === 'library') {
     return (
       <>
-        <Layout currentDay={activeDay} onOpenSettings={() => setShowApiKeyModal(true)} onLogoClick={handleLogoClick}>
+        <Layout currentDay={activeDay} onOpenSettings={() => openApiKeyModal()} onLogoClick={handleLogoClick}>
           {showBulkAdd ? (
             <BulkAddView
               onBack={() => setShowBulkAdd(false)}
               addChunk={addChunk}
               hasApiKey={hasApiKey}
-              onNeedApiKey={() => setShowApiKeyModal(true)}
+              onNeedApiKey={openApiKeyModal}
               onApiKeyInvalid={() => setHasApiKey(false)}
             />
           ) : (
@@ -338,6 +355,8 @@ export default function App() {
         </Layout>
         {showApiKeyModal && (
           <ApiKeySetup
+            hasApiKey={hasApiKey}
+            initialError={apiKeyModalError}
             onClose={handleApiKeyModalClose}
             onSave={handleApiKeySave}
             onRevoke={handleApiKeyRevoke}
@@ -385,12 +404,14 @@ export default function App() {
   if (activeTab === 'history') {
     return (
       <>
-        <Layout currentDay={activeDay} onOpenSettings={() => setShowApiKeyModal(true)} onLogoClick={handleLogoClick}>
+        <Layout currentDay={activeDay} onOpenSettings={() => openApiKeyModal()} onLogoClick={handleLogoClick}>
           <TabBar activeTab={activeTab} onTabChange={handleTabChange} />
           <HistoryView history={history} />
         </Layout>
         {showApiKeyModal && (
           <ApiKeySetup
+            hasApiKey={hasApiKey}
+            initialError={apiKeyModalError}
             onClose={handleApiKeyModalClose}
             onSave={handleApiKeySave}
             onRevoke={handleApiKeyRevoke}
@@ -439,7 +460,7 @@ export default function App() {
     <>
     <Layout
       currentDay={activeDay}
-      onOpenSettings={() => setShowApiKeyModal(true)}
+      onOpenSettings={() => openApiKeyModal()}
       onLogoClick={!isOnPracticeHome ? handleLogoClick : undefined}
     >
       <TabBar activeTab={activeTab} onTabChange={handleTabChange} />
@@ -914,6 +935,8 @@ export default function App() {
       </Layout>
       {showApiKeyModal && (
         <ApiKeySetup
+          hasApiKey={hasApiKey}
+          initialError={apiKeyModalError}
           onClose={handleApiKeyModalClose}
           onSave={handleApiKeySave}
           onRevoke={handleApiKeyRevoke}

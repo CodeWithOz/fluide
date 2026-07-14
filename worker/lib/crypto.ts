@@ -25,6 +25,10 @@ function base64UrlDecode(value: string): Uint8Array {
 }
 
 async function deriveAesKey(secret: string): Promise<CryptoKey> {
+  if (!secret || !secret.trim()) {
+    throw new Error('API_KEY_COOKIE_SECRET is missing or empty');
+  }
+
   let keyMaterial: Uint8Array;
   try {
     const decoded = Uint8Array.from(atob(secret), (c) => c.charCodeAt(0));

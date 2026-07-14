@@ -12,11 +12,12 @@
     "deploy:preview": "npm run build && wrangler versions upload"
   },
   "dependencies": {
+    "lucide-react": "^0.563.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "lucide-react": "^0.563.0"
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
     "@tailwindcss/vite": "^4.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

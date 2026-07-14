@@ -38,7 +38,8 @@ export function BulkAddView({
   onBack: () => void;
   addChunk: (theme: ThemeKey, chunk: Omit<Chunk, 'id' | 'isCustom'>) => void;
   hasApiKey: boolean;
-  onNeedApiKey: () => void;
+  /** Optional message when opening setup after a rejected key. */
+  onNeedApiKey: (initialError?: string) => void;
   onApiKeyInvalid: () => void;
 }) {
   const [inputText, setInputText] = useState('');
@@ -66,15 +67,22 @@ export function BulkAddView({
         return [...prev, ...unique];
       });
     } catch (err) {
-      if (
-        err instanceof PhraseExtractionError &&
-        (err.code === 'NO_API_KEY_SESSION' || err.code === 'INVALID_API_KEY_SESSION')
-      ) {
-        onApiKeyInvalid();
-        onNeedApiKey();
-        return;
+      if (err instanceof PhraseExtractionError) {
+        if (err.code === 'NO_API_KEY_SESSION' || err.code === 'INVALID_API_KEY_SESSION') {
+          onApiKeyInvalid();
+          onNeedApiKey();
+          return;
+        }
+        if (err.code === 'UPSTREAM_AUTH_FAILED') {
+          onNeedApiKey(err.message);
+          return;
+        }
       }
-      setError('Failed to extract phrases. Please check your API key and try again.');
+      const message =
+        err instanceof PhraseExtractionError
+          ? err.message
+          : 'Failed to extract phrases. Please check your API key and try again.';
+      setError(message);
     } finally {
       setIsExtracting(false);
     }

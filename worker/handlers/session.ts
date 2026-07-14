@@ -10,7 +10,10 @@ interface SessionRequestBody {
 
 function isPlausibleGeminiKey(key: string): boolean {
   const trimmed = key.trim();
-  return trimmed.length >= 20 && trimmed.length <= 256;
+  if (trimmed.length < 20 || trimmed.length > 256) return false;
+  // Reject keys with embedded control characters (CR, LF, NUL, etc.)
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return false;
+  return true;
 }
 
 export async function handleSession(request: Request, env: Env): Promise<Response> {

@@ -21,14 +21,15 @@ export class ApiKeySessionError extends Error {
 
 async function parseErrorResponse(res: Response): Promise<never> {
   let code = 'REQUEST_FAILED';
+  let message = 'Request failed';
   try {
     const body = (await res.json()) as { error?: string; message?: string };
     code = body.error ?? code;
-    throw new ApiKeySessionError(body.message ?? 'Request failed', code);
-  } catch (err) {
-    if (err instanceof ApiKeySessionError) throw err;
-    throw new ApiKeySessionError('Request failed', code);
+    message = body.message ?? message;
+  } catch {
+    // Non-JSON (or empty) body — keep defaults
   }
+  throw new ApiKeySessionError(message, code);
 }
 
 export async function saveApiKey(apiKey: string): Promise<void> {

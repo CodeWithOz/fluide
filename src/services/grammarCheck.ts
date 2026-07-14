@@ -24,8 +24,12 @@ export async function checkSentenceIntegration(
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
     const code = body.error ?? 'REQUEST_FAILED';
-    if (code === 'NO_API_KEY_SESSION' || code === 'INVALID_API_KEY_SESSION') {
-      throw new GrammarCheckError('API key required', code);
+    if (
+      code === 'NO_API_KEY_SESSION' ||
+      code === 'INVALID_API_KEY_SESSION' ||
+      code === 'UPSTREAM_AUTH_FAILED'
+    ) {
+      throw new GrammarCheckError(body.message ?? 'API key required', code);
     }
     throw new GrammarCheckError(body.message ?? 'Grammar check failed', code);
   }
