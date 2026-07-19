@@ -1,31 +1,106 @@
-import { useState, useEffect } from 'react';
-import { Settings, Eye, EyeOff } from 'lucide-react';
-import { getApiKey, setApiKey } from '../services/apiKeyService';
+import { useState, useEffect, useRef } from 'react';
+import { Settings, Eye, EyeOff, Trash2 } from 'lucide-react';
+import {
+  getSessionStatus,
+  revokeApiKey,
+  saveApiKey,
+  ApiKeySessionError,
+} from '../services/apiKeyService';
 
 interface ApiKeySetupProps {
   onClose: () => void;
   onSave?: () => void;
+  onRevoke?: () => void;
+  hasApiKey?: boolean;
+  /** Shown when opened because the provider rejected the stored key. */
+  initialError?: string | null;
 }
 
-export function ApiKeySetup({ onClose, onSave }: ApiKeySetupProps) {
+export function ApiKeySetup({
+  onClose,
+  onSave,
+  onRevoke,
+  hasApiKey,
+  initialError = null,
+}: ApiKeySetupProps) {
   const [geminiKey, setGeminiKey] = useState('');
   const [showGeminiKey, setShowGeminiKey] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isRevoking, setIsRevoking] = useState(false);
+  const [hasConfiguredKey, setHasConfiguredKey] = useState(hasApiKey ?? false);
+  const [isLoadingStatus, setIsLoadingStatus] = useState(hasApiKey === undefined);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    const stored = getApiKey('gemini');
-    if (stored) setGeminiKey(stored);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
-  const handleSave = () => {
+  useEffect(() => {
+    if (hasApiKey !== undefined) {
+      setHasConfiguredKey(hasApiKey);
+      setIsLoadingStatus(false);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const status = await getSessionStatus();
+        if (!cancelled) setHasConfiguredKey(status.hasApiKey);
+      } catch {
+        if (!cancelled) setHasConfiguredKey(false);
+      } finally {
+        if (!cancelled) setIsLoadingStatus(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hasApiKey]);
+
+  const handleSave = async () => {
+    if (!geminiKey.trim()) return;
     try {
       setError(null);
-      setApiKey('gemini', geminiKey);
+      setIsSaving(true);
+      await saveApiKey(geminiKey);
+      if (!mountedRef.current) return;
+      setGeminiKey('');
+      setHasConfiguredKey(true);
       onSave?.();
       onClose();
     } catch (err) {
-      console.error('Error saving API key:', err);
-      setError('Failed to save API key. Please try again.');
+      if (!mountedRef.current) return;
+      const message =
+        err instanceof ApiKeySessionError ? err.message : 'Failed to save API key. Please try again.';
+      setError(message);
+    } finally {
+      if (mountedRef.current) setIsSaving(false);
+    }
+  };
+
+  const handleRevoke = async () => {
+    try {
+      setError(null);
+      setIsRevoking(true);
+      await revokeApiKey();
+      if (!mountedRef.current) return;
+      setHasConfiguredKey(false);
+      setGeminiKey('');
+      onRevoke?.();
+    } catch (err) {
+      if (!mountedRef.current) return;
+      const message =
+        err instanceof ApiKeySessionError
+          ? err.message
+          : 'Failed to remove API key. Please try again.';
+      setError(message);
+    } finally {
+      if (mountedRef.current) setIsRevoking(false);
     }
   };
 
@@ -57,12 +132,28 @@ export function ApiKeySetup({ onClose, onSave }: ApiKeySetupProps) {
           API Settings
         </h2>
         <div className="space-y-4">
+          {isLoadingStatus ? (
+            <p className="text-sm text-gray-500">Checking session…</p>
+          ) : error ? (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl" role="alert">
+              <p className="text-sm text-red-800 font-medium">API key rejected</p>
+              <p className="text-xs text-red-700 mt-1">{error}</p>
+            </div>
+          ) : hasConfiguredKey ? (
+            <div className="p-3 bg-green-50 border border-green-200 rounded-xl">
+              <p className="text-sm text-green-800 font-medium">Gemini API key configured</p>
+              <p className="text-xs text-green-700 mt-1">
+                Your key has been encrypted and stored.
+              </p>
+            </div>
+          ) : null}
+
           <div>
             <label
               htmlFor="gemini-key"
               className="block text-sm font-medium text-gray-700 mb-1"
             >
-              Gemini API Key
+              {hasConfiguredKey ? 'Replace Gemini API Key' : 'Gemini API Key'}
             </label>
             <div className="relative">
               <input
@@ -96,36 +187,25 @@ export function ApiKeySetup({ onClose, onSave }: ApiKeySetupProps) {
             </a>
           </div>
 
-          {error && (
-            <div className="p-3 bg-red-50 border border-red-200 rounded-xl">
-              <p className="text-sm text-red-700">{error}</p>
-            </div>
-          )}
-
           <p className="text-xs text-gray-500 bg-gray-50 p-3 rounded-xl border border-gray-100">
-            Keys are stored locally in your browser. localStorage is vulnerable to{' '}
-            <a
-              href="https://owasp.org/www-community/attacks/xss"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-french-blue hover:text-blue-700 underline"
-            >
-              XSS attacks
-            </a>
-            . For production, deploy your version of the app from the{' '}
-            <a
-              href="https://github.com/CodeWithOz/fluide"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-french-blue hover:text-blue-700 underline"
-            >
-              source code
-            </a>
-            {' '}and use environment variables.
+            {hasConfiguredKey
+              ? 'Provide a new key to replace the existing one.'
+              : 'Your key will be encrypted, stored, and scoped to this browser profile.'}
           </p>
         </div>
 
         <div className="flex gap-3 mt-6">
+          {hasConfiguredKey && (
+            <button
+              type="button"
+              onClick={handleRevoke}
+              disabled={isRevoking}
+              className="flex items-center justify-center gap-2 px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl text-sm font-medium disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              {isRevoking ? 'Removing…' : 'Remove key'}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -136,9 +216,10 @@ export function ApiKeySetup({ onClose, onSave }: ApiKeySetupProps) {
           <button
             type="button"
             onClick={handleSave}
-            className="flex-1 px-4 py-2 bg-french-blue hover:bg-blue-700 text-white rounded-xl text-sm font-medium"
+            disabled={!geminiKey.trim() || isSaving}
+            className="flex-1 px-4 py-2 bg-french-blue hover:bg-blue-700 text-white rounded-xl text-sm font-medium disabled:opacity-50"
           >
-            Save
+            {isSaving ? 'Saving…' : 'Save'}
           </button>
         </div>
       </div>

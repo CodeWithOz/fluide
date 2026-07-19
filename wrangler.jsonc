@@ -1,7 +1,11 @@
 {
+  "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "fluide",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-01-30",
+  "preview_urls": true,
   "assets": {
-    "directory": "./dist"
+    "directory": "./dist",
+    "binding": "ASSETS"
   }
 }
