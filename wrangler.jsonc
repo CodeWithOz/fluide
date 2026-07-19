@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "fluide",
+  "name": "fluide-personal",
   "main": "worker/index.ts",
   "compatibility_date": "2026-01-30",
   "preview_urls": true,
