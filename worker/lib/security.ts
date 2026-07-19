@@ -3,18 +3,15 @@ export function isJsonContentType(request: Request): boolean {
   return contentType.includes('application/json');
 }
 
-function isLocalhostHostname(hostname: string): boolean {
-  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
-}
+const VITE_DEV_ORIGIN = 'http://localhost:5173';
 
 function originsMatchForRequest(origin: string, requestUrl: string): boolean {
   const requestOrigin = new URL(requestUrl).origin;
   if (origin === requestOrigin) return true;
 
-  // Vite dev server proxies /api to wrangler on a different port; Origin stays on :5173.
-  const originHost = new URL(origin).hostname;
+  // Vite proxies /api to wrangler on another port; browser Origin stays on :5173.
   const requestHost = new URL(requestOrigin).hostname;
-  return isLocalhostHostname(originHost) && isLocalhostHostname(requestHost);
+  return origin === VITE_DEV_ORIGIN && requestHost === 'localhost';
 }
 
 export function isAllowedOrigin(request: Request): boolean {
